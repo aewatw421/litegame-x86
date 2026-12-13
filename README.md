@@ -2,6 +2,39 @@
 
 由 fnOS 应用包 `lite.game_1.0.8_x86.fpk` 提取载荷（`app/server/server` + `app/ui/`）封装而成，**未改动任何二进制**。
 
+## 已发布到 GitHub 镜像托管（ghcr.io）
+
+| 项 | 值 |
+|---|---|
+| 镜像 | `ghcr.io/aewatw421/litegame-x86` |
+| 标签 | `1.0.8`、`latest` |
+| 架构 | linux/amd64 |
+| 大小 | 94.1 MB（2 层：alpine 3.3 MB + 应用 90.7 MB） |
+| 可见性 | **private**（拉取需登录） |
+| 源码 / 构建上下文 | https://github.com/aewatw421/litegame-x86 |
+| 包页面 | https://github.com/users/aewatw421/packages/container/package/litegame-x86 |
+
+```bash
+# 私有包先登录（PAT 需 read:packages）
+echo "$GITHUB_TOKEN" | docker login ghcr.io -u aewatw421 --password-stdin
+
+docker pull ghcr.io/aewatw421/litegame-x86:1.0.8
+docker run -d --name litegame -p 8666:8666 -v litegame-data:/data \
+  -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD='强口令' -e JWT_SECRET='32位随机串' \
+  --restart unless-stopped ghcr.io/aewatw421/litegame-x86:1.0.8
+```
+
+改成公开（免登录可拉）：
+
+```bash
+curl -X PATCH -H "Authorization: token $GITHUB_TOKEN" \
+  -H 'Accept: application/vnd.github+json' \
+  https://api.github.com/user/packages/container/litegame-x86 \
+  -d '{"visibility":"public"}'
+```
+
+> 打包机没有 docker 守护进程，推送是直接走 Registry V2 协议完成的：`POST blobs/uploads/` 拿会话 → `PUT` 上传每个 blob（config + 两层 rootfs）→ `PUT manifests/1.0.8`。推送后回读 config 与 layer0 首 1 MB，sha256 与本地逐字节一致。
+
 ## 交付物
 
 | 文件 | 大小 | 说明 |
@@ -101,5 +134,5 @@ docker-save 包结构校验：manifest 层数 = config.diff_ids 层数 = 2，两
 ## 校验值
 
 ```
-078d10a1fa31cf80a7210d3b4fce1592fb0fde3576ac51bd4ae5814acad87ae3  litegame-x86-1.0.8.docker.tar
+46098c11f222739146cd8030f42f95a1b7f6ab4ffda4dd7ed5e52f9489fb6c06  litegame-x86-1.0.8.docker.tar
 ```
