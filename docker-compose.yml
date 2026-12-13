@@ -1,0 +1,29 @@
+services:
+  litegame:
+    image: litegame/litegame-x86:1.0.8
+    container_name: litegame
+    restart: unless-stopped
+    ports:
+      - "8666:8666"
+    environment:
+      PORT: "8666"
+      GIN_MODE: "release"
+      DATA_DIR: "/data"
+      DB_PATH: "/data/litegame.sqlite"
+      ADMIN_USERNAME: "admin"
+      ADMIN_PASSWORD: "请改成强口令"
+      JWT_SECRET: "请改成随机长串"      # 留空则程序首次启动随机生成并落盘
+      ENABLE_COOP_COEP: "1"
+      AUTH_COOKIE_NAME: "litegame_token"
+      TZ: "Asia/Shanghai"
+    volumes:
+      - litegame-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8666/"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  litegame-data:
