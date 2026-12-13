@@ -10,28 +10,18 @@
 | 标签 | `1.0.8`、`latest` |
 | 架构 | linux/amd64 |
 | 大小 | 94.1 MB（2 层：alpine 3.3 MB + 应用 90.7 MB） |
-| 可见性 | **private**（拉取需登录） |
+| 可见性 | **public**（免登录可拉） |
 | 源码 / 构建上下文 | https://github.com/aewatw421/litegame-x86 |
 | 包页面 | https://github.com/users/aewatw421/packages/container/package/litegame-x86 |
 
 ```bash
-# 私有包先登录（PAT 需 read:packages）
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u aewatw421 --password-stdin
-
 docker pull ghcr.io/aewatw421/litegame-x86:1.0.8
 docker run -d --name litegame -p 8666:8666 -v litegame-data:/data \
   -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD='强口令' -e JWT_SECRET='32位随机串' \
   --restart unless-stopped ghcr.io/aewatw421/litegame-x86:1.0.8
 ```
 
-改成公开（免登录可拉）：
-
-```bash
-curl -X PATCH -H "Authorization: token $GITHUB_TOKEN" \
-  -H 'Accept: application/vnd.github+json' \
-  https://api.github.com/user/packages/container/litegame-x86 \
-  -d '{"visibility":"public"}'
-```
+匿名拉取已验证：`GET /token` 未带任何凭据即返回 token，`tags/list` 与 `manifests/1.0.8` 均 200，config 可匿名取回。
 
 > 打包机没有 docker 守护进程，推送是直接走 Registry V2 协议完成的：`POST blobs/uploads/` 拿会话 → `PUT` 上传每个 blob（config + 两层 rootfs）→ `PUT manifests/1.0.8`。推送后回读 config 与 layer0 首 1 MB，sha256 与本地逐字节一致。
 
