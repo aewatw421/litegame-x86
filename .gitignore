@@ -1,0 +1,4 @@
+server/
+ui/
+*.tar
+*.tar.gz
