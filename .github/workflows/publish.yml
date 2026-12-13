@@ -1,0 +1,22 @@
+name: publish-ghcr
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download image tar from release
+        run: curl -fL --retry 3 -o image.tar https://github.com/aewatw421/litegame-x86/releases/download/v1.0.8/litegame-x86-1.0.8.docker.tar
+      - name: docker load
+        run: docker load -i image.tar
+      - name: login
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+      - name: tag and push
+        run: |
+          docker tag litegame/litegame-x86:1.0.8 ghcr.io/${{ github.repository }}:1.0.8
+          docker tag litegame/litegame-x86:1.0.8 ghcr.io/${{ github.repository }}:latest
+          docker push ghcr.io/${{ github.repository }}:1.0.8
+          docker push ghcr.io/${{ github.repository }}:latest
