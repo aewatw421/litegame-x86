@@ -9,7 +9,7 @@
 | 镜像 | `ghcr.io/aewatw421/litegame-x86` |
 | 标签 | `1.0.8`、`latest` |
 | 架构 | linux/amd64 |
-| 大小 | 94.1 MB（2 层：alpine 3.3 MB + 应用 90.7 MB） |
+| 大小 | 94.1 MB（3 层：alpine 3.3 MB + 应用 90.7 MB + 入口修补 <1 KB） |
 | 可见性 | **public**（免登录可拉） |
 | 源码 / 构建上下文 | https://github.com/aewatw421/litegame-x86 |
 | 包页面 | https://github.com/users/aewatw421/packages/container/package/litegame-x86 |
@@ -90,7 +90,7 @@ cd litegame-x86 && docker compose up -d
 | 项 | 原版（fnOS） | 本镜像 |
 |---|---|---|
 | 进程管理 | `cmd/main` bash 脚本 + nohup + `fuser -k` 杀端口 | systemd-free，PID 1 就是入口脚本；`exec` 后端接管信号 |
-| 运行身份 | 由 `config/privilege` 决定（可 root） | 固定 `1000:1000`（`litegame` 用户） |
+| 运行身份 | 由 `config/privilege` 决定（可 root） | **默认 root**（容器内），`/data` 属主自动修正为 1000 |
 | 数据目录 | `${TRIM_DATA_SHARE_PATHS}/LiteGame` | `/data` 卷 |
 | 配置注入 | `wizard_*` 环境变量 | 标准 `ENV`，同名变量兼容 |
 | 端口 | `APP_PORT` | `PORT` |
@@ -124,5 +124,47 @@ docker-save 包结构校验：manifest 层数 = config.diff_ids 层数 = 2，两
 ## 校验值
 
 ```
-46098c11f222739146cd8030f42f95a1b7f6ab4ffda4dd7ed5e52f9489fb6c06  litegame-x86-1.0.8.docker.tar
+274daab9b27216ecd1614a82aa723b53faacf1268ade65c9c0496d6f7e619a57  litegame-x86-1.0.8.docker.tar
 ```
+
+## 部署到 Kubernetes / kompose 平台（如 cloady.com）
+
+镜像里 `/data` 是 VOLUME，平台给的 PVC 通常挂成 `root:root 0755`。**旧版镜像写死 `USER 1000`，会因为写不进 `/data` 直接退出**，表现为 pod 里 `Container started` 之后立刻 `Back-off restarting failed container` + `Readiness probe failed: connect: connection refused`。
+
+当前镜像（`latest`，含 `entrypoint.sh` 第 3 层）已改成：
+
+- 默认 **root** 启动（config 里不再有 `User`）；
+- 入口脚本启动前先 `mkdir -p` 各子目录、`chown -R ${PUID:-1000}:${PGID:-1000} /data`；
+- 写不进去时**立刻打印明确错误并退出**，而不是让 sqlite 抛 `unable to open database file: out of memory (14)`。
+
+k8s/kompose 最小可用清单：
+
+```yaml
+containers:
+  - name: litegame-x86
+    image: ghcr.io/aewatw421/litegame-x86:latest
+    ports: [{ containerPort: 8666 }]
+    env:
+      - { name: PORT, value: "8666" }
+      - { name: DATA_DIR, value: /data }
+      - { name: ADMIN_USERNAME, value: admin }
+      - { name: ADMIN_PASSWORD, value: 换掉 }
+    readinessProbe:
+      httpGet: { path: /, port: 8666 }
+      initialDelaySeconds: 5
+      periodSeconds: 10
+    volumeMounts: [{ name: data, mountPath: /data }]
+volumes:
+  - name: data
+    persistentVolumeClaim: { claimName: data }
+```
+
+如果坚持用非 root（`USER 1000`）跑，必须加：
+
+```yaml
+securityContext:
+  fsGroup: 1000
+  runAsUser: 1000
+```
+
+换了镜像后平台可能命中本地缓存，记得让节点重新拉取（`imagePullPolicy: Always` 或删掉旧 pod）。
