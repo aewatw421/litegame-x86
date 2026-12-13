@@ -9,7 +9,7 @@
 | 镜像 | `ghcr.io/aewatw421/litegame-x86` |
 | 标签 | `1.0.8`、`latest` |
 | 架构 | linux/amd64 |
-| 大小 | 94.1 MB（3 层：alpine 3.3 MB + 应用 90.7 MB + 入口修补 <1 KB） |
+| 大小 | 94.1 MB（4 层：alpine 3.3 MB + 应用 90.7 MB + 入口修补 ×2（约 2 KB）） |
 | 可见性 | **public**（免登录可拉） |
 | 源码 / 构建上下文 | https://github.com/aewatw421/litegame-x86 |
 | 包页面 | https://github.com/users/aewatw421/packages/container/package/litegame-x86 |
@@ -124,7 +124,7 @@ docker-save 包结构校验：manifest 层数 = config.diff_ids 层数 = 2，两
 ## 校验值
 
 ```
-274daab9b27216ecd1614a82aa723b53faacf1268ade65c9c0496d6f7e619a57  litegame-x86-1.0.8.docker.tar
+8e6014df2925c4700451a14a13e644ee3d2f30d42c8f1424553f0d9dd82cb8f1  litegame-x86-1.0.8.docker.tar
 ```
 
 ## 部署到 Kubernetes / kompose 平台（如 cloady.com）
@@ -168,3 +168,28 @@ securityContext:
 ```
 
 换了镜像后平台可能命中本地缓存，记得让节点重新拉取（`imagePullPolicy: Always` 或删掉旧 pod）。
+
+## 启动自检与排查（v3 入口）
+
+容器现在启动会先往 stdout 打一整块诊断，pod 日志里直接看得到：
+
+```
+[entrypoint] uid=0 gid=0 PORT=8666 DATA_DIR=/data DB=/data/litegame.sqlite mem_limit=536870912
+[entrypoint]   drwxr-xr-x 3 root root 4096 ... /data
+[entrypoint]   /dev/mapper/... 9.8G 24K 9.3G 1% /data
+[entrypoint]   MemTotal: ...
+<server 自己的日志>
+[entrypoint] 自检 OK：0.0.0.0:8666 已响应
+```
+
+对照表：
+
+| 日志里出现 | 含义 | 处理 |
+|---|---|---|
+| `忽略环境里的 PORT=xxxx，仍用 8666` | 平台注入了 `PORT`，v3 已强制回到 8666 | 无需处理；要换端口用 `APP_PORT` |
+| `WARN: /data 不可写 → 回退 /tmp/litegame-data` | 卷权限不对（root:root 只读 / 只读挂载），**已自动兜底能起来，但数据不持久** | 加 `securityContext.fsGroup: 1000`，或把 PV 权限放开 |
+| `FATAL: /app/server/server 不存在或不可执行` | 平台覆盖了 `command` / `workingDir`，或把别的东西挂到了 `/app` | 去掉 compose 里的 `command`/`working_dir`/`entrypoint` |
+| 完全没有 `Starting server on :8666` | 二进制没起来（架构/权限/被 OOM 杀） | 看 pod 的 `Exit Code`（137=OOM）与 events |
+| 有 `Starting server` 但 `自检 FAIL`，平台探针也 refused | 进程在但端口不通 | 极少见，回报这条日志 |
+
+容器退出码 = server 的退出码（入口是 `exec ./server`，信号直通），k8s 里 `Exit Code: 137` 就是被 OOMKilled。
