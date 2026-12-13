@@ -6,7 +6,7 @@ FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata \
  && addgroup -g 1000 litegame \
  && adduser -D -u 1000 -G litegame -h /app -s /sbin/nologin litegame \
- && mkdir -p /data && chown -R 1000:1000 /data \
+ && mkdir -p /data \
  && ln -sf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
  && echo "Asia/Shanghai" > /etc/timezone
 
@@ -27,7 +27,8 @@ ENV PORT=8666 \
 WORKDIR /app/server
 VOLUME ["/data"]
 EXPOSE 8666
-USER 1000:1000
+# 默认以 root 启动：k8s PVC / NAS bind mount 常是 root 属主，非 root 会写不进去（sqlite 直接崩）
+# 入口脚本会在 root 下自动 chown 数据目录；想跑非 root 就用 fsGroup: 1000 挂卷，再自己加 USER 1000:1000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
   CMD wget -q -O /dev/null http://127.0.0.1:8666/ || exit 1
